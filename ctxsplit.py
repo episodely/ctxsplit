@@ -12,7 +12,7 @@ def _sentences(p):
     return [s for s in re.split(r"(?<=[.!?؟])\s+", p) if s]
 
 def split(text: str, max_chars: int = 2000, overlap: int = 200):
-    """Return a list of chunks of at most max_chars (except a single unbreakable word)."""
+    """Return a list of chunks of at most max_chars; an unbreakable word is hard-cut."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     if max_chars < 1 or overlap < 0:
@@ -47,6 +47,32 @@ def split(text: str, max_chars: int = 2000, overlap: int = 200):
         chunks.append(cur)
     return chunks
 
+def _decode(data, source):
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{source} is not valid UTF-8 (byte {exc.start}); convert it to UTF-8 first")
+
+def read_input(path):
+    """Read the input as text, or raise ValueError with a message safe to print."""
+    if path is None:
+        stream = getattr(sys.stdin, "buffer", None)
+        if stream is None:          # already a text stream (tests, some runners)
+            return sys.stdin.read()
+        return _decode(stream.read(), "stdin")
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except FileNotFoundError:
+        raise ValueError(f"no such file: {path}")
+    except IsADirectoryError:
+        raise ValueError(f"is a directory: {path}")
+    except PermissionError:
+        raise ValueError(f"permission denied: {path}")
+    except OSError as exc:
+        raise ValueError(f"could not read {path}: {exc.strerror or exc}")
+    return _decode(data, path)
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ctxsplit")
     ap.add_argument("file", nargs="?")
@@ -54,12 +80,18 @@ def main(argv=None):
     ap.add_argument("--overlap", type=int, default=200)
     a = ap.parse_args(argv)
     try:
-        text = open(a.file, encoding="utf-8").read() if a.file else sys.stdin.read()
+        text = read_input(a.file)
         chunks = split(text, a.max_chars, a.overlap)
-    except (OSError, UnicodeDecodeError, ValueError) as e:
-        print(f"error: {e}", file=sys.stderr)
+    except ValueError as exc:
+        print(f"ctxsplit: {exc}", file=sys.stderr)
         return 1
-    print(json.dumps(chunks, ensure_ascii=False, indent=2))
+    try:
+        print(json.dumps(chunks, ensure_ascii=False, indent=2))
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except BrokenPipeError:
+            pass
     return 0
 
 if __name__ == "__main__":
