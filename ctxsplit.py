@@ -11,12 +11,20 @@ def _units(text):
 def _sentences(p):
     return [s for s in re.split(r"(?<=[.!?؟])\s+", p) if s]
 
-def split(text: str, max_chars: int = 2000, overlap: int = 200):
-    """Return a list of chunks of at most max_chars; an unbreakable word is hard-cut."""
+def split(text: str, max_chars: int = 2000, overlap: int = None):
+    """Return a list of chunks of at most max_chars; an unbreakable word is hard-cut.
+
+    overlap defaults to a quarter of max_chars, capped at 200, so small chunk
+    sizes work without also passing an overlap.
+    """
     if not isinstance(text, str):
         raise TypeError("text must be a string")
-    if max_chars < 1 or overlap < 0:
-        raise ValueError("max_chars must be at least 1 and overlap cannot be negative")
+    if max_chars < 1:
+        raise ValueError("max_chars must be at least 1")
+    if overlap is None:
+        overlap = min(200, max_chars // 4)
+    if overlap < 0:
+        raise ValueError("overlap cannot be negative")
     if max_chars <= overlap:
         raise ValueError("max_chars must be larger than overlap")
     pieces = []
@@ -77,14 +85,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="ctxsplit")
     ap.add_argument("file", nargs="?")
     ap.add_argument("--max-chars", type=int, default=2000)
-    ap.add_argument("--overlap", type=int, default=200)
+    ap.add_argument("--overlap", type=int, default=None,
+                    help="characters carried into the next chunk (default: a quarter of --max-chars, at most 200)")
     a = ap.parse_args(argv)
     try:
         text = read_input(a.file)
         chunks = split(text, a.max_chars, a.overlap)
     except ValueError as exc:
         print(f"ctxsplit: {exc}", file=sys.stderr)
-        return 1
+        return 2
     try:
         print(json.dumps(chunks, ensure_ascii=False, indent=2))
     except BrokenPipeError:
